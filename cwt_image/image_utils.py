@@ -47,29 +47,3 @@ def cwt_to_image(signal, fs, img_size=(224, 224), scales=None,
     temp_img = np.full_like(img_resized, fill_value=t_norm, dtype=np.float32)
     combined = np.stack([img_resized, temp_img], axis=-1)
     return combined, freqs
-
-
-def stack_channels(img_v, img_i, temperature_value=None, temp_range=None):
-    """Stack voltage and current images and optionally append temperature as third channel.
-
-    img_v, img_i: HxW arrays
-    returns HxWx2 or HxWx3
-    """
-    v = img_v if img_v.ndim == 2 else img_v[..., 0]
-    i = img_i if img_i.ndim == 2 else img_i[..., 0]
-    base = np.stack([v, i], axis=-1)
-    if temperature_value is None:
-        return base
-    # append temp channel
-    if temp_range is None:
-        tmin = temperature_value - 5.0
-        tmax = temperature_value + 5.0
-    else:
-        tmin, tmax = temp_range
-    if tmax - tmin == 0:
-        t_norm = 0.0
-    else:
-        t_norm = (temperature_value - tmin) / (tmax - tmin)
-        t_norm = float(np.clip(t_norm, 0.0, 1.0))
-    temp_img = np.full((base.shape[0], base.shape[1], 1), fill_value=t_norm, dtype=np.float32)
-    return np.concatenate([base, temp_img], axis=-1)
