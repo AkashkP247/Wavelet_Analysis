@@ -51,10 +51,10 @@ def main():
     print("  PHASE 1: TRAINING DATA — DST @ 0°C")
     print(f"{'='*70}")
 
-    X_train, Y_train, fs_train, v_win_train, _, _, _, _ = \
+    X_train_v, X_train_i, Y_train, fs_train, v_win_train, _, _, _, _, _ = \
         process_dataset(TRAIN_DATA, results_dir=RESULTS_DIR)
 
-    print(f"\n  Training dataset shape: X={X_train.shape}, Y={Y_train.shape}")
+    print(f"\n  Training dataset shapes: X_v={X_train_v.shape}, X_i={X_train_i.shape}, Y={Y_train.shape}")
 
     # Generate scalogram visualizations from training data
     print(f"\n  Generating scalogram visualizations (training data)...")
@@ -81,12 +81,13 @@ def main():
     us06_raw, fuds_raw = None, None
     
     for test_config in TEST_DATA:
-        X_test_i, Y_test_i, fs_test, _, v_raw, i_raw, t_raw, soc_raw = process_dataset(
+        X_test_v, X_test_i, Y_test_i, fs_test, _, _, v_raw, i_raw, t_raw, soc_raw = process_dataset(
             test_config, results_dir=RESULTS_DIR
         )
         test_datasets.append({
             "label": test_config["label"],
-            "X": X_test_i,
+            "X_v": X_test_v,
+            "X_i": X_test_i,
             "Y": Y_test_i,
             "fs": fs_test
         })
@@ -106,14 +107,15 @@ def main():
         )
 
     # Combine all test data
-    X_test_all = np.concatenate([d["X"] for d in test_datasets], axis=0)
+    X_test_all_v = np.concatenate([d["X_v"] for d in test_datasets], axis=0)
+    X_test_all_i = np.concatenate([d["X_i"] for d in test_datasets], axis=0)
     Y_test_all = np.concatenate([d["Y"] for d in test_datasets], axis=0)
 
-    print(f"\n  Combined test dataset: X={X_test_all.shape}, Y={Y_test_all.shape}")
+    print(f"\n  Combined test dataset: X_v={X_test_all_v.shape}, X_i={X_test_all_i.shape}, Y={Y_test_all.shape}")
     print(f"  Per-dataset breakdown:")
     for d in test_datasets:
-        print(f"    {d['label']}: {len(d['X'])} samples")
-    print(f"  Total test samples: {len(X_test_all)}")
+        print(f"    {d['label']}: {len(d['Y'])} samples")
+    print(f"  Total test samples: {len(Y_test_all)}")
 
     # ══════════════════════════════════════════════════════════════════════
     #  PHASE 3: BUILD AND TRAIN CNN MODEL
@@ -124,13 +126,17 @@ def main():
     print(f"  Architecture: 3×(Conv2D→BN→ReLU→MaxPool) → Dropout → FC → Regression")
     print(f"  Optimizer: Adam (lr=0.0001, clipnorm=1.0) with He Normal Initialization")
     print(f"  Epochs: {EPOCHS} | Batch size: {BATCH_SIZE}")
-    print(f"  Training samples: {len(X_train)} | Validation: 20% of training")
+    print(f"  Training samples: {len(X_train_v)} | Validation: 20% of training")
 
-    model = build_cnn_model(image_shape=X_train[0].shape, use_temperature_scalar=False)
+    model = build_cnn_model(
+        image_shape_v=X_train_v[0].shape,
+        image_shape_i=X_train_i[0].shape,
+        use_temperature_scalar=False
+    )
     model.summary()
 
     history = model.fit(
-        X_train, Y_train,
+        [X_train_v, X_train_i], Y_train,
         validation_split=0.2,
         epochs=EPOCHS,
         batch_size=BATCH_SIZE,
@@ -149,11 +155,11 @@ def main():
 
     # ── 4a. Combined test evaluation ─────────────────────────────────────
     print("\n  ── Combined Test Set (DST + US06 + FUDS @ 25°C) ──")
-    eval_combined = model.evaluate(X_test_all, Y_test_all, verbose=0)
+    eval_combined = model.evaluate([X_test_all_v, X_test_all_i], Y_test_all, verbose=0)
     for name, val in zip(model.metrics_names, eval_combined):
         print(f"    {name.upper():>15s}: {val:.6f}")
 
-    Y_pred_all = model.predict(X_test_all, verbose=0)
+    Y_pred_all = model.predict([X_test_all_v, X_test_all_i], verbose=0)
 
     # ── 4b. Per-dataset evaluation ───────────────────────────────────────
     test_results = []
@@ -161,11 +167,11 @@ def main():
         label = d["label"]
         safe_label = label.replace(" ", "_").replace("°", "").replace("@", "at")
         print(f"\n  ── {label} ──")
-        eval_res = model.evaluate(d["X"], d["Y"], verbose=0)
+        eval_res = model.evaluate([d["X_v"], d["X_i"]], d["Y"], verbose=0)
         for name, val in zip(model.metrics_names, eval_res):
             print(f"    {name.upper():>15s}: {val:.6f}")
 
-        Y_pred_i = model.predict(d["X"], verbose=0)
+        Y_pred_i = model.predict([d["X_v"], d["X_i"]], verbose=0)
 
         # Completely bypass Keras dictionary metric parsing bugs (which showed MAE as 0)
         # and calculate the true MAE and RMSE manually using NumPy:

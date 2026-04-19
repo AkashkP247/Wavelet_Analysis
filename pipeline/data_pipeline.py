@@ -2,7 +2,7 @@ import os
 import numpy as np
 
 from data_preprocessing.preprocess import load_signals, estimate_fs, compute_soc, create_windows
-from cwt_image.image_utils import cwt_to_image, stack_channels
+from cwt_image.image_utils import cwt_to_image
 from config.settings import INITIAL_SOC, CAPACITY_AH, WINDOW_SIZE, STRIDE
 from visualization.plot_utils import plot_voltage_current, plot_soc_profile
 
@@ -48,17 +48,21 @@ def process_dataset(config, results_dir=None):
 
     # Generate CWT scalogram images
     print(f"    Generating CWT images...")
-    X_images = []
+    X_v_images = []
+    X_i_images = []
     for idx in range(len(v_win)):
         img_v, _ = cwt_to_image(v_win[idx], fs)
         img_i, _ = cwt_to_image(i_win[idx], fs)
-        cwt_combined = stack_channels(img_v, img_i)
-        X_images.append(cwt_combined)
+
+        # Keep voltage and current scalograms separate as single-channel images.
+        X_v_images.append(img_v[..., np.newaxis])
+        X_i_images.append(img_i[..., np.newaxis])
 
         if (idx + 1) % 20 == 0 or (idx + 1) == len(v_win):
             print(f"      {idx + 1}/{len(v_win)} windows processed")
 
-    X = np.array(X_images, dtype=np.float32)
+    X_v = np.array(X_v_images, dtype=np.float32)
+    X_i = np.array(X_i_images, dtype=np.float32)
     Y = np.array(y_soc, dtype=np.float32)
 
-    return X, Y, fs, v_win, voltage, current, time, soc
+    return X_v, X_i, Y, fs, v_win, i_win, voltage, current, time, soc
